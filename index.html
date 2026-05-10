@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Hungry Shark</title>
+    <style>
+        /* Base styles and underwater gradient */
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: linear-gradient(180deg, #005a96 0%, #001e36 100%);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none; /* Prevents pull-to-refresh and scrolling on mobile */
+            user-select: none;
+        }
+
+        #gameCanvas {
+            display: block;
+        }
+
+        /* Score UI */
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #fff;
+            font-size: 28px;
+            font-weight: 900;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.6);
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* Game Over Screen */
+        #gameOverScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: white;
+            background: rgba(0, 15, 30, 0.85);
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border: 2px solid #005a96;
+            display: none;
+            z-index: 20;
+        }
+
+        #gameOverScreen h1 {
+            font-size: 48px;
+            margin: 0 0 15px 0;
+            color: #ff4757;
+            text-shadow: 2px 2px 0px #000;
+        }
+
+        #gameOverScreen p {
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+
+        button {
+            padding: 15px 40px;
+            font-size: 22px;
+            font-weight: bold;
+            background-color: #2ed573;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: all 0.1s ease;
+        }
+
+        button:active {
+            transform: scale(0.95);
+            background-color: #26b360;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui">Score: <span id="score">0</span></div>
+
+    <div id="gameOverScreen">
+        <h1>GAME OVER</h1>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <button onclick="resetGame()">Play Again</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScoreElement = document.getElementById('finalScore');
+
+        let width, height;
+        let score = 0;
+        let isGameOver = false;
+        let frameCount = 0;
+
+        // Entities
+        let shark = { x: 120, y: 0, size: 70, targetY: 0 };
+        let fishes = [];
+        let bombs = [];
+        let bubbles = [];
+
+        // Handle resizing for PC and Mobile orientation changes
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            if (shark.y === 0) {
+                shark.y = height / 2;
+                shark.targetY = height / 2;
+            }
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Input Handling (Follows mouse or touch smoothly)
+        function handleInput(e) {
+            if (isGameOver) return;
+            let clientY;
+            if (e.type.includes('touch')) {
+                clientY = e.touches[0].clientY;
+            } else {
+                clientY = e.clientY;
+            }
+            shark.targetY = clientY;
+        }
+        
+        // Listeners for both computer and mobile
+        window.addEventListener('mousemove', handleInput);
+        window.addEventListener('touchstart', handleInput, { passive: false });
+        window.addEventListener('touchmove', handleInput, { passive: false });
+
+        // Prevent native scrolling on the canvas during touch events
+        canvas.addEventListener('touchmove', function(e) { 
+            e.preventDefault(); 
+        }, { passive: false });
+
+        // Game mechanics
+        function createBubble() {
+            bubbles.push({
+                x: Math.random() * width,
+                y: height + 20,
+                size: Math.random() * 6 + 2,
+                speed: Math.random() * 2 + 1
+            });
+        }
+
+        function spawnEntities() {
+            // Spawn tasty fish
+            if (frameCount % 50 === 0) {
+                fishes.push({
+                    x: width + 50,
+                    y: Math.random() * (height - 150) + 75,
+                    size: 50,
+                    speed: Math.random() * 3 + 3,
+                    offset: Math.random() * Math.PI * 2, // For sine wave swimming
+                    emoji: ['🐟', '🐠', '🐡'][Math.floor(Math.random() * 3)]
+                });
+            }
+            // Spawn deadly mines (increases difficulty over time)
+            let bombSpawnRate = Math.max(40, 150 - Math.floor(score / 50) * 10);
+            if (frameCount % bombSpawnRate === 0 && frameCount > 200) {
+                bombs.push({
+                    x: width + 50,
+                    y: Math.random() * (height - 150) + 75,
+                    size: 55,
+                    speed: Math.random() * 2 + 4
+                });
+            }
+        }
+
+        function update() {
+            if (isGameOver) return;
+            frameCount++;
+
+            // Smooth interpolation for shark movement
+            shark.y += (shark.targetY - shark.y) * 0.12;
+
+            // Constrain shark to screen bounds
+            shark.y = Math.max(shark.size/2, Math.min(height - shark.size/2, shark.y));
+
+            // Background Bubbles
+            if (frameCount % 8 === 0) createBubble();
+            for (let i = bubbles.length - 1; i >= 0; i--) {
+                bubbles[i].y -= bubbles[i].speed;
+                if (bubbles[i].y < -20) bubbles.splice(i, 1);
+            }
+
+            spawnEntities();
+
+            // Update Fishes
+            for (let i = fishes.length - 1; i >= 0; i--) {
+                let f = fishes[i];
+                f.x -= f.speed;
+                f.y += Math.sin(frameCount * 0.05 + f.offset) * 1.5; // Swimming motion
+
+                // Collision logic (Distance between centers)
+                let dist = Math.hypot(shark.x - f.x, shark.y - f.y);
+                if (dist < (shark.size / 2 + f.size / 2 - 15)) {
+                    score += 10;
+                    scoreElement.innerText = score;
+                    fishes.splice(i, 1);
+                    continue; // Remove fish, move to next
+                }
+
+                if (f.x < -50) fishes.splice(i, 1); // Clean up off-screen
+            }
+
+            // Update Bombs
+            for (let i = bombs.length - 1; i >= 0; i--) {
+                let b = bombs[i];
+                b.x -= b.speed;
+
+                let dist = Math.hypot(shark.x - b.x, shark.y - b.y);
+                if (dist < (shark.size / 2 + b.size / 2 - 15)) {
+                    triggerGameOver();
+                }
+
+                if (b.x < -50) bombs.splice(i, 1); // Clean up off-screen
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Draw Bubbles
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+            bubbles.forEach(b => {
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Set up text rendering for emojis
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // Draw Fishes
+            fishes.forEach(f => {
+                ctx.font = f.size + "px Arial";
+                // Flip fish so they face left towards the shark
+                ctx.save();
+                ctx.translate(f.x, f.y);
+                ctx.scale(-1, 1);
+                ctx.fillText(f.emoji, 0, 0);
+                ctx.restore();
+            });
+
+            // Draw Bombs (with a slight pulsing animation)
+            bombs.forEach(b => {
+                let pulse = Math.sin(frameCount * 0.1) * 3;
+                ctx.font = (b.size + pulse) + "px Arial";
+                ctx.fillText('💣', b.x, b.y);
+            });
+
+            // Draw Shark
+            ctx.save();
+            ctx.translate(shark.x, shark.y);
+            // Flip the shark emoji horizontally so it faces right (Standard emojis face left)
+            ctx.scale(-1, 1); 
+            ctx.font = shark.size + "px Arial";
+            ctx.fillText('🦈', 0, 0);
+            ctx.restore();
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            if (!isGameOver) {
+                requestAnimationFrame(gameLoop);
+            }
+        }
+
+        function triggerGameOver() {
+            isGameOver = true;
+            gameOverScreen.style.display = 'block';
+            finalScoreElement.innerText = score;
+            canvas.style.opacity = '0.4';
+        }
+
+        // Attached to the global window object to be called by the HTML button
+        window.resetGame = function() {
+            isGameOver = false;
+            score = 0;
+            frameCount = 0;
+            fishes = [];
+            bombs = [];
+            scoreElement.innerText = score;
+            gameOverScreen.style.display = 'none';
+            canvas.style.opacity = '1';
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start the game
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
